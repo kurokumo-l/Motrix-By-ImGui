@@ -62,7 +62,7 @@ void RenderAboutTopSection(UiFrameContext& ctx, const AboutCardMetrics& m, float
 
     const RgbaColor verCol = ctx.palette.isDark ? HexColor(0xA2A3A4) : HexColor(0x606266);
     {
-        constexpr std::string_view kVersionLabel = "By ImGui  v0.1.6";
+        constexpr std::string_view kVersionLabel = "By ImGui  v0.1.7";
         FontGuard verF(ctx.fonts, FontRole::Regular, 18.0f);
         const ImVec2 vsz =
             ImGui::CalcTextSize(kVersionLabel.data(), kVersionLabel.data() + kVersionLabel.size());
