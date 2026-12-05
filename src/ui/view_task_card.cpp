@@ -40,12 +40,12 @@ ActionsForTask(const motrix::domain::DownloadTaskView& task) noexcept {
     PillActionSpec first{};
     PillActionSpec second{};
     if (task.status == TaskStatus::Active) {
-        first = task.isSeeding
-                    ? PillActionSpec{PillActionSpec::Kind::StopSeeding,
-                                     MotrixIcon::TaskStopLine,
-                                     "task.stop_seeding"}
-                    : PillActionSpec{
-                          PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"};
+        first =
+            task.isSeeding
+                ? PillActionSpec{PillActionSpec::Kind::StopSeeding,
+                                 MotrixIcon::TaskStopLine,
+                                 "task.stop_seeding"}
+                : PillActionSpec{PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"};
         second = {PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"};
     } else if (task.status == TaskStatus::Waiting || task.status == TaskStatus::Paused) {
         first = {PillActionSpec::Kind::Resume, MotrixIcon::TaskStartLine, "task.resume"};
@@ -224,8 +224,7 @@ struct TaskMetaChip {
     float textWidth = 0.0f;
 };
 
-[[nodiscard]] TaskMetaChip
-MakeMetaChip(bool hasIcon, MotrixIcon icon, std::string text, bool optional) {
+[[nodiscard]] TaskMetaChip MakeMetaChip(bool hasIcon, MotrixIcon icon, std::string text, bool optional) {
     const float w = ImGui::CalcTextSize(text.c_str(), text.c_str() + text.size()).x;
     return TaskMetaChip{hasIcon, icon, std::move(text), optional, w};
 }
