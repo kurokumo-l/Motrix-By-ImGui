@@ -377,8 +377,21 @@ const motrix::domain::DownloadTaskView* FindTaskByGid(const AppStateSnapshot& st
 }
 
 void AppCoordinator::PruneSelectionGids(AppStateSnapshot& state) {
-    std::erase_if(state.selectedTaskGids,
-                  [&](const std::string& g) { return FindTaskByGid(state, g) == nullptr; });
+    if (state.selectedTaskGids.size() <= 4u) {
+        std::erase_if(state.selectedTaskGids,
+                      [&](const std::string& g) { return FindTaskByGid(state, g) == nullptr; });
+    } else {
+        std::unordered_set<std::string_view> liveGids;
+        liveGids.reserve(state.downloadingTasks.size() + state.waitingTasks.size()
+                         + state.stoppedTasks.size());
+        for (const auto* list : {&state.downloadingTasks, &state.waitingTasks, &state.stoppedTasks}) {
+            for (const auto& t : *list) {
+                liveGids.insert(t.gid);
+            }
+        }
+        std::erase_if(state.selectedTaskGids,
+                      [&](const std::string& g) { return !liveGids.contains(g); });
+    }
     if (!state.selectedTaskGid.empty()
         && std::ranges::find(state.selectedTaskGids, state.selectedTaskGid)
                == state.selectedTaskGids.end()) {

@@ -158,33 +158,39 @@ void AppCoordinator::SeedPreviewTasks(AppStateSnapshot& state) {
 
 void AppCoordinator::HandleTaskAction(AppStateSnapshot& state, const Command& cmd) {
     if (const auto* c = std::get_if<PauseTaskCmd>(&cmd)) {
-        MoveTaskBetweenLists(state.downloadingTasks,
-                             state.waitingTasks,
+        MoveTaskBetweenLists(state.downloadingTasks.Mut(),
+                             state.waitingTasks.Mut(),
                              c->gid,
                              motrix::domain::TaskStatus::Paused,
                              true);
         return;
     }
     if (const auto* c = std::get_if<ResumeTaskCmd>(&cmd)) {
-        MoveTaskBetweenLists(state.waitingTasks,
-                             state.downloadingTasks,
+        MoveTaskBetweenLists(state.waitingTasks.Mut(),
+                             state.downloadingTasks.Mut(),
                              c->gid,
                              motrix::domain::TaskStatus::Active,
                              false);
         return;
     }
     if (const auto* c = std::get_if<RestartTaskCmd>(&cmd)) {
-        MoveTaskBetweenLists(state.stoppedTasks,
-                             state.downloadingTasks,
+        MoveTaskBetweenLists(state.stoppedTasks.Mut(),
+                             state.downloadingTasks.Mut(),
                              c->gid,
                              motrix::domain::TaskStatus::Active,
                              false);
         return;
     }
     auto eraseMockTask = [&](std::string_view gid) {
-        std::erase_if(state.downloadingTasks, [&](const auto& t) { return t.gid == gid; });
-        std::erase_if(state.waitingTasks, [&](const auto& t) { return t.gid == gid; });
-        std::erase_if(state.stoppedTasks, [&](const auto& t) { return t.gid == gid; });
+        if (!state.downloadingTasks.empty()) {
+            std::erase_if(state.downloadingTasks.Mut(), [&](const auto& t) { return t.gid == gid; });
+        }
+        if (!state.waitingTasks.empty()) {
+            std::erase_if(state.waitingTasks.Mut(), [&](const auto& t) { return t.gid == gid; });
+        }
+        if (!state.stoppedTasks.empty()) {
+            std::erase_if(state.stoppedTasks.Mut(), [&](const auto& t) { return t.gid == gid; });
+        }
         std::erase(state.selectedTaskGids, gid);
         if (state.detailedTaskGid == gid) {
             state.detailedTaskGid.clear();
@@ -217,9 +223,15 @@ void AppCoordinator::HandleTaskAction(AppStateSnapshot& state, const Command& cm
                 }
             }
         };
-        applyTo(state.downloadingTasks);
-        applyTo(state.waitingTasks);
-        applyTo(state.stoppedTasks);
+        if (!state.downloadingTasks.empty()) {
+            applyTo(state.downloadingTasks.Mut());
+        }
+        if (!state.waitingTasks.empty()) {
+            applyTo(state.waitingTasks.Mut());
+        }
+        if (!state.stoppedTasks.empty()) {
+            applyTo(state.stoppedTasks.Mut());
+        }
         RefreshMockDetail(state);
         return;
     }

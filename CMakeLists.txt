@@ -274,6 +274,7 @@ target_sources(motrix_engine
         FILES
             src/engine/win32_util.ixx
             src/engine/http_winhttp.ixx
+            src/engine/json_util.ixx
 )
 target_link_libraries(motrix_engine
     PUBLIC

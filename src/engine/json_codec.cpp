@@ -7,56 +7,22 @@ module motrix.engine;
 import std;
 import motrix.core;
 import motrix.domain;
+import :json_util;
 
 namespace motrix::engine {
 namespace {
 
-[[nodiscard]] int ParseIntField(const nlohmann::json& obj, const char* key, int fallback = 0) noexcept {
-    const auto it = obj.find(key);
-    if (it == obj.end()) {
-        return fallback;
-    }
-    if (it->is_number_integer()) {
-        return it->get<int>();
-    }
-    if (it->is_string()) {
-        const auto& s = it->get_ref<const std::string&>();
-        int val = fallback;
-        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
-        if (ec == std::errc{} && ptr == s.data() + s.size()) {
-            return val;
-        }
-    }
-    return fallback;
-}
-
-[[nodiscard]] std::string ReadStr(const nlohmann::json& obj, const char* key) {
-    const auto it = obj.find(key);
-    if (it != obj.end() && it->is_string()) {
-        return it->get_ref<const std::string&>();
-    }
-    return {};
-}
+using detail::ParseIntField;
+using detail::ReadStr;
+using detail::ReadStringArray;
 
 [[nodiscard]] EngineVersionInfo ParseVersionObject(const nlohmann::json& obj) {
     EngineVersionInfo info{};
     info.product = ReadStr(obj, "product");
     info.version = ReadStr(obj, "version");
-
-    const auto readArr = [&](const char* key, std::vector<std::string>& dest) {
-        const auto it = obj.find(key);
-        if (it == obj.end() || !it->is_array()) {
-            return;
-        }
-        for (const auto& item : *it) {
-            if (item.is_string()) {
-                dest.push_back(item.get_ref<const std::string&>());
-            }
-        }
-    };
-    readArr("enabledFeatures", info.enabledFeatures);
-    readArr("mediaFeatures", info.mediaFeatures);
-    readArr("downloadFeatures", info.downloadFeatures);
+    ReadStringArray(obj, "enabledFeatures", info.enabledFeatures);
+    ReadStringArray(obj, "mediaFeatures", info.mediaFeatures);
+    ReadStringArray(obj, "downloadFeatures", info.downloadFeatures);
 
     if (info.product.empty() && (!info.mediaFeatures.empty() || !info.downloadFeatures.empty())) {
         info.product = "aria2-next";

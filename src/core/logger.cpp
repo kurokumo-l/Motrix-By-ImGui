@@ -67,37 +67,6 @@ namespace {
     return true;
 }
 
-struct RotateRegistryState {
-    std::mutex mu;
-    std::unordered_map<const Logger*, std::size_t> thresholds;
-};
-
-[[nodiscard]] RotateRegistryState& RotateRegistry() {
-    static RotateRegistryState state;
-    return state;
-}
-
-[[nodiscard]] std::size_t GetNextRotateThreshold(const Logger* logger, std::size_t fallback) {
-    auto& reg = RotateRegistry();
-    std::scoped_lock lk(reg.mu);
-    if (const auto it = reg.thresholds.find(logger); it != reg.thresholds.end()) {
-        return it->second;
-    }
-    return fallback;
-}
-
-void SetNextRotateThreshold(const Logger* logger, std::size_t threshold) {
-    auto& reg = RotateRegistry();
-    std::scoped_lock lk(reg.mu);
-    reg.thresholds[logger] = threshold;
-}
-
-void EraseNextRotateThreshold(const Logger* logger) {
-    auto& reg = RotateRegistry();
-    std::scoped_lock lk(reg.mu);
-    reg.thresholds.erase(logger);
-}
-
 }  // namespace
 
 LogLevel ParseLogLevel(std::string_view raw) noexcept {
@@ -113,9 +82,9 @@ LogLevel ParseLogLevel(std::string_view raw) noexcept {
     return LogLevel::Info;
 }
 
-Logger::Logger(LoggerOptions options) : options_(std::move(options)) {
+Logger::Logger(LoggerOptions options)
+    : options_(std::move(options)), nextRotateThreshold_(options_.maxFileBytes) {
     minLevel_.store(static_cast<int>(options_.minLevel), std::memory_order_relaxed);
-    SetNextRotateThreshold(this, options_.maxFileBytes);
     OpenLogStream();
     worker_ = std::jthread([this](std::stop_token st) { WorkerLoop(st); });
 }
@@ -126,7 +95,6 @@ Logger::~Logger() {
         cv_.notify_all();
         worker_.join();
     }
-    EraseNextRotateThreshold(this);
 }
 
 void Logger::SetMinLevel(LogLevel level) noexcept {
@@ -205,8 +173,8 @@ void Logger::WriteBatch(std::vector<std::string>& batch) {
 }
 
 void Logger::RotateIfNeeded() {
-    const std::size_t threshold = GetNextRotateThreshold(this, options_.maxFileBytes);
-    if (options_.logFilePath.empty() || options_.maxFileBytes == 0 || currentBytes_ < threshold) {
+    if (options_.logFilePath.empty() || options_.maxFileBytes == 0
+        || currentBytes_ < nextRotateThreshold_) {
         return;
     }
 
@@ -217,14 +185,13 @@ void Logger::RotateIfNeeded() {
     const bool rotated = RotateBackupFiles(options_.logFilePath, options_.maxBackups);
     OpenLogStream();
     if (rotated) {
-        SetNextRotateThreshold(this, options_.maxFileBytes);
+        nextRotateThreshold_ = options_.maxFileBytes;
         return;
     }
     const std::size_t baseBytes = std::max(currentBytes_, prevBytes);
     const std::size_t maxSz = (std::numeric_limits<std::size_t>::max)();
-    const std::size_t nextAt =
+    nextRotateThreshold_ =
         (baseBytes <= maxSz - options_.maxFileBytes) ? (baseBytes + options_.maxFileBytes) : maxSz;
-    SetNextRotateThreshold(this, nextAt);
 }
 
 void Logger::OpenLogStream() {

@@ -33,6 +33,133 @@ export struct EngineSyncUpdate {
     std::string_view errorMsg;
 };
 
+export template <typename T>
+class CowVector {
+public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using const_iterator = typename std::vector<T>::const_iterator;
+    using iterator = typename std::vector<T>::iterator;
+
+    CowVector() noexcept = default;
+    CowVector(const CowVector&) noexcept = default;
+    CowVector(CowVector&&) noexcept = default;
+    CowVector& operator=(const CowVector&) noexcept = default;
+    CowVector& operator=(CowVector&&) noexcept = default;
+
+    CowVector(const std::vector<T>& v) {
+        if (!v.empty()) {
+            data_ = std::make_shared<std::vector<T>>(v);
+        }
+    }
+    CowVector(std::vector<T>&& v) {
+        if (!v.empty()) {
+            data_ = std::make_shared<std::vector<T>>(std::move(v));
+        }
+    }
+
+    CowVector& operator=(const std::vector<T>& v) {
+        if (v.empty()) {
+            data_.reset();
+        } else {
+            data_ = std::make_shared<std::vector<T>>(v);
+        }
+        return *this;
+    }
+
+    CowVector& operator=(std::vector<T>&& v) {
+        if (v.empty()) {
+            data_.reset();
+        } else {
+            data_ = std::make_shared<std::vector<T>>(std::move(v));
+        }
+        return *this;
+    }
+
+    [[nodiscard]] const std::vector<T>& Vec() const noexcept {
+        if (data_) {
+            return *data_;
+        }
+        static const std::vector<T> kEmpty;
+        return kEmpty;
+    }
+
+    operator const std::vector<T>&() const noexcept { return Vec(); }
+
+    [[nodiscard]] std::vector<T>& Mut() {
+        Detach();
+        return *data_;
+    }
+
+    [[nodiscard]] size_type size() const noexcept { return data_ ? data_->size() : 0u; }
+    [[nodiscard]] bool empty() const noexcept { return !data_ || data_->empty(); }
+    [[nodiscard]] const T* data() const noexcept { return Vec().data(); }
+    [[nodiscard]] const T& operator[](size_type i) const noexcept { return (*data_)[i]; }
+    [[nodiscard]] T& operator[](size_type i) {
+        Detach();
+        return (*data_)[i];
+    }
+    [[nodiscard]] const T& front() const noexcept { return data_->front(); }
+    [[nodiscard]] const T& back() const noexcept { return data_->back(); }
+
+    [[nodiscard]] const_iterator begin() const noexcept { return Vec().begin(); }
+    [[nodiscard]] const_iterator end() const noexcept { return Vec().end(); }
+    [[nodiscard]] const_iterator cbegin() const noexcept { return Vec().cbegin(); }
+    [[nodiscard]] const_iterator cend() const noexcept { return Vec().cend(); }
+    [[nodiscard]] iterator begin() {
+        if (!data_) {
+            return EmptyMutVec().begin();
+        }
+        Detach();
+        return data_->begin();
+    }
+    [[nodiscard]] iterator end() {
+        if (!data_) {
+            return EmptyMutVec().end();
+        }
+        Detach();
+        return data_->end();
+    }
+
+    void push_back(const T& v) {
+        Detach();
+        data_->push_back(v);
+    }
+    void push_back(T&& v) {
+        Detach();
+        data_->push_back(std::move(v));
+    }
+    void pop_back() {
+        if (data_ && !data_->empty()) {
+            Detach();
+            data_->pop_back();
+        }
+    }
+    void clear() noexcept { data_.reset(); }
+    void reserve(size_type n) {
+        if (n > 0) {
+            Detach();
+            data_->reserve(n);
+        }
+    }
+
+private:
+    static std::vector<T>& EmptyMutVec() noexcept {
+        static std::vector<T> empty;
+        return empty;
+    }
+
+    void Detach() {
+        if (!data_) {
+            data_ = std::make_shared<std::vector<T>>();
+        } else if (data_.use_count() > 1) {
+            data_ = std::make_shared<std::vector<T>>(*data_);
+        }
+    }
+
+    std::shared_ptr<std::vector<T>> data_;
+};
+
 export struct GlobalStatSnapshot {
     std::uint64_t downloadSpeed = 0;
     std::uint64_t uploadSpeed = 0;
@@ -61,9 +188,9 @@ export struct AppStateSnapshot {
     GlobalStatSnapshot globalStat;
     motrix::domain::UserPreferences prefs = motrix::domain::DefaultUserPreferences();
     motrix::domain::SystemConfig sysConfig = motrix::domain::DefaultSystemConfig();
-    std::vector<motrix::domain::DownloadTaskView> downloadingTasks;
-    std::vector<motrix::domain::DownloadTaskView> waitingTasks;
-    std::vector<motrix::domain::DownloadTaskView> stoppedTasks;
+    CowVector<motrix::domain::DownloadTaskView> downloadingTasks;
+    CowVector<motrix::domain::DownloadTaskView> waitingTasks;
+    CowVector<motrix::domain::DownloadTaskView> stoppedTasks;
 
     std::optional<motrix::domain::DownloadTaskView> detailedTask;
     std::vector<std::string> detailedTrackers;

@@ -48,60 +48,85 @@ Dx11Context::~Dx11Context() {
 
 motrix::core::Result<void> Dx11Context::Initialize(void* hwndPtr) {
     HWND hwnd = static_cast<HWND>(hwndPtr);
-    DXGI_SWAP_CHAIN_DESC sd{};
-    sd.BufferCount = 2;
-    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    sd.BufferDesc.RefreshRate.Numerator = 60;
-    sd.BufferDesc.RefreshRate.Denominator = 1;
-    sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.OutputWindow = hwnd;
-    sd.SampleDesc.Count = 1;
-    sd.Windowed = TRUE;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-
     D3D_FEATURE_LEVEL featureLevel{};
     constexpr D3D_FEATURE_LEVEL kLevels[2] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
-    HRESULT hr = ::D3D11CreateDeviceAndSwapChain(nullptr,
-                                                 D3D_DRIVER_TYPE_HARDWARE,
-                                                 nullptr,
-                                                 0,
-                                                 kLevels,
-                                                 2,
-                                                 D3D11_SDK_VERSION,
-                                                 &sd,
-                                                 impl_->swapChain.ReleaseAndGetAddressOf(),
-                                                 impl_->device.ReleaseAndGetAddressOf(),
-                                                 &featureLevel,
-                                                 impl_->context.ReleaseAndGetAddressOf());
-
+    HRESULT hr = ::D3D11CreateDevice(nullptr,
+                                     D3D_DRIVER_TYPE_HARDWARE,
+                                     nullptr,
+                                     0,
+                                     kLevels,
+                                     2,
+                                     D3D11_SDK_VERSION,
+                                     impl_->device.ReleaseAndGetAddressOf(),
+                                     &featureLevel,
+                                     impl_->context.ReleaseAndGetAddressOf());
     if (hr == DXGI_ERROR_UNSUPPORTED) {
-        hr = ::D3D11CreateDeviceAndSwapChain(nullptr,
-                                             D3D_DRIVER_TYPE_WARP,
-                                             nullptr,
-                                             0,
-                                             kLevels,
-                                             2,
-                                             D3D11_SDK_VERSION,
-                                             &sd,
-                                             impl_->swapChain.ReleaseAndGetAddressOf(),
-                                             impl_->device.ReleaseAndGetAddressOf(),
-                                             &featureLevel,
-                                             impl_->context.ReleaseAndGetAddressOf());
+        hr = ::D3D11CreateDevice(nullptr,
+                                 D3D_DRIVER_TYPE_WARP,
+                                 nullptr,
+                                 0,
+                                 kLevels,
+                                 2,
+                                 D3D11_SDK_VERSION,
+                                 impl_->device.ReleaseAndGetAddressOf(),
+                                 &featureLevel,
+                                 impl_->context.ReleaseAndGetAddressOf());
     }
-
-    if (FAILED(hr)) {
+    if (FAILED(hr) || !impl_->device) {
         return std::unexpected(motrix::core::MakeError(motrix::core::ErrorDomain::Platform,
                                                        motrix::core::ErrorCode::IoFailure,
-                                                       "Failed to create D3D11 device and swap chain"));
+                                                       "Failed to create D3D11 device"));
     }
 
-    ComPtr<IDXGIFactory> factory;
-    if (SUCCEEDED(impl_->swapChain->GetParent(IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())))
-        && factory) {
-        factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+    ComPtr<IDXGIDevice> dxgiDevice;
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIFactory2> factory2;
+    if (FAILED(impl_->device->QueryInterface(IID_PPV_ARGS(dxgiDevice.ReleaseAndGetAddressOf())))
+        || FAILED(dxgiDevice->GetAdapter(adapter.ReleaseAndGetAddressOf()))
+        || FAILED(adapter->GetParent(IID_PPV_ARGS(factory2.ReleaseAndGetAddressOf()))) || !factory2) {
+        Shutdown();
+        return std::unexpected(motrix::core::MakeError(motrix::core::ErrorDomain::Platform,
+                                                       motrix::core::ErrorCode::IoFailure,
+                                                       "Failed to acquire IDXGIFactory2"));
     }
 
+    DXGI_SWAP_CHAIN_DESC1 scDesc{};
+    scDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    scDesc.SampleDesc.Count = 1;
+    scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    scDesc.BufferCount = 2;
+    scDesc.Scaling = DXGI_SCALING_STRETCH;
+    scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    scDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+
+    ComPtr<IDXGISwapChain1> swapChain1;
+    hr = factory2->CreateSwapChainForHwnd(
+        impl_->device.Get(), hwnd, &scDesc, nullptr, nullptr, swapChain1.ReleaseAndGetAddressOf());
+    if (SUCCEEDED(hr) && swapChain1) {
+        hr = swapChain1->QueryInterface(IID_PPV_ARGS(impl_->swapChain.ReleaseAndGetAddressOf()));
+    } else {
+        DXGI_SWAP_CHAIN_DESC legacyDesc{};
+        legacyDesc.BufferCount = 2;
+        legacyDesc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        legacyDesc.BufferDesc.RefreshRate.Numerator = 60;
+        legacyDesc.BufferDesc.RefreshRate.Denominator = 1;
+        legacyDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        legacyDesc.OutputWindow = hwnd;
+        legacyDesc.SampleDesc.Count = 1;
+        legacyDesc.Windowed = TRUE;
+        legacyDesc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+        hr = factory2->CreateSwapChain(
+            impl_->device.Get(), &legacyDesc, impl_->swapChain.ReleaseAndGetAddressOf());
+    }
+
+    if (FAILED(hr) || !impl_->swapChain) {
+        Shutdown();
+        return std::unexpected(motrix::core::MakeError(motrix::core::ErrorDomain::Platform,
+                                                       motrix::core::ErrorCode::IoFailure,
+                                                       "Failed to create DXGI swap chain"));
+    }
+
+    factory2->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     impl_->CreateRenderTarget();
     return {};
 }

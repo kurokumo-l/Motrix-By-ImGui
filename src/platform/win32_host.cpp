@@ -525,6 +525,9 @@ void Win32WindowHost::SetSleepBlockerEnabled(bool active) noexcept {
     });
 }
 void Win32WindowHost::RequestFrame() {
+    if (impl_->state.hiddenToTray.load(std::memory_order_acquire)) {
+        return;
+    }
     impl_->state.BumpActiveFrames(3);
     if (impl_->wakeEvent.IsValid()) {
         ::SetEvent(impl_->wakeEvent.Get());

@@ -34,28 +34,32 @@ struct PillActionSpec {
     std::string_view tooltipKey;
 };
 
-[[nodiscard]] std::vector<PillActionSpec> ActionsForTask(const motrix::domain::DownloadTaskView& task) {
+[[nodiscard]] std::array<PillActionSpec, 5>
+ActionsForTask(const motrix::domain::DownloadTaskView& task) noexcept {
     using motrix::domain::TaskStatus;
-    std::vector<PillActionSpec> out;
+    PillActionSpec first{};
+    PillActionSpec second{};
     if (task.status == TaskStatus::Active) {
-        if (task.isSeeding) {
-            out.push_back(
-                {PillActionSpec::Kind::StopSeeding, MotrixIcon::TaskStopLine, "task.stop_seeding"});
-        } else {
-            out.push_back({PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"});
-        }
-        out.push_back({PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"});
+        first = task.isSeeding
+                    ? PillActionSpec{PillActionSpec::Kind::StopSeeding,
+                                     MotrixIcon::TaskStopLine,
+                                     "task.stop_seeding"}
+                    : PillActionSpec{PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"};
+        second = {PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"};
     } else if (task.status == TaskStatus::Waiting || task.status == TaskStatus::Paused) {
-        out.push_back({PillActionSpec::Kind::Resume, MotrixIcon::TaskStartLine, "task.resume"});
-        out.push_back({PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"});
+        first = {PillActionSpec::Kind::Resume, MotrixIcon::TaskStartLine, "task.resume"};
+        second = {PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"};
     } else {
-        out.push_back({PillActionSpec::Kind::Restart, MotrixIcon::TaskRestart, "task.restart"});
-        out.push_back({PillActionSpec::Kind::Delete, MotrixIcon::Trash, "task.remove_record"});
+        first = {PillActionSpec::Kind::Restart, MotrixIcon::TaskRestart, "task.restart"};
+        second = {PillActionSpec::Kind::Delete, MotrixIcon::Trash, "task.remove_record"};
     }
-    out.push_back({PillActionSpec::Kind::Folder, MotrixIcon::Folder, "task.show_in_folder"});
-    out.push_back({PillActionSpec::Kind::Link, MotrixIcon::Link, "task.copy_link"});
-    out.push_back({PillActionSpec::Kind::Info, MotrixIcon::InfoCircle, "task.more_info"});
-    return out;
+    return {
+        first,
+        second,
+        PillActionSpec{PillActionSpec::Kind::Folder, MotrixIcon::Folder, "task.show_in_folder"},
+        PillActionSpec{PillActionSpec::Kind::Link, MotrixIcon::Link, "task.copy_link"},
+        PillActionSpec{PillActionSpec::Kind::Info, MotrixIcon::InfoCircle, "task.more_info"},
+    };
 }
 
 void DispatchPillAction(UiFrameContext& ctx,
@@ -216,9 +220,16 @@ struct TaskMetaChip {
     MotrixIcon icon = MotrixIcon::Node;
     std::string text;
     bool optional = false;
+    float textWidth = 0.0f;
 };
 
-[[nodiscard]] float MeasureChipsWidth(std::span<const TaskMetaChip> chips, float s) {
+[[nodiscard]] TaskMetaChip
+MakeMetaChip(bool hasIcon, MotrixIcon icon, std::string text, bool optional) {
+    const float w = ImGui::CalcTextSize(text.c_str(), text.c_str() + text.size()).x;
+    return TaskMetaChip{hasIcon, icon, std::move(text), optional, w};
+}
+
+[[nodiscard]] float MeasureChipsWidth(std::span<const TaskMetaChip> chips, float s) noexcept {
     const float iconW = 10.0f * s;
     const float iconGap = 3.0f * s;
     const float chipGap = 12.0f * s;
@@ -230,7 +241,7 @@ struct TaskMetaChip {
         if (chips[i].hasIcon) {
             total += iconW + iconGap;
         }
-        total += ImGui::CalcTextSize(chips[i].text.c_str()).x;
+        total += chips[i].textWidth;
     }
     return total;
 }
@@ -238,6 +249,7 @@ struct TaskMetaChip {
 void DrawActiveMetaChips(UiFrameContext& ctx,
                          const TaskCardGeometry& g,
                          std::span<const TaskMetaChip> chips,
+                         float chipsWidth,
                          float minRightX) {
     const float s = ctx.dpiScale;
     const float rightEdge = g.cardMax.x - g.padX;
@@ -252,7 +264,7 @@ void DrawActiveMetaChips(UiFrameContext& ctx,
     const float lineH = ImGui::GetTextLineHeight();
     const float iconY = g.metaY + (lineH - iconH) * 0.5f;
 
-    float curX = std::max(minRightX, rightEdge - MeasureChipsWidth(chips, s));
+    float curX = std::max(minRightX, rightEdge - chipsWidth);
     ClipRectGuard chipsClip(
         dl, ClipRectSpec{minRightX, g.metaY - 2.0f * s, rightEdge, g.metaY + lineH + 2.0f * s, true});
     for (const auto& chip : chips) {
@@ -260,8 +272,11 @@ void DrawActiveMetaChips(UiFrameContext& ctx,
             DrawMotrixIcon(IconSpec{chip.icon, curX, iconY, iconW, iconH, ctx.palette.taskMetaText, s});
             curX += iconW + iconGap;
         }
-        dl->AddText(ImVec2(curX, g.metaY), ToAbgrU32(ctx.palette.taskMetaText), chip.text.c_str());
-        curX += ImGui::CalcTextSize(chip.text.c_str()).x + chipGap;
+        dl->AddText(ImVec2(curX, g.metaY),
+                    ToAbgrU32(ctx.palette.taskMetaText),
+                    chip.text.c_str(),
+                    chip.text.c_str() + chip.text.size());
+        curX += chip.textWidth + chipGap;
     }
 }
 
@@ -273,44 +288,45 @@ void RenderActiveTaskMeta(UiFrameContext& ctx,
     const bool wide = ctx.viewportW >= LayoutMetrics::kAsideHideThreshold * s;
     const bool isBt = (task.taskType == motrix::domain::TaskType::BitTorrent);
     std::vector<TaskMetaChip> chips;
+    chips.reserve(5);
     if (isBt && (task.uploadSpeed > 0 || task.isSeeding)) {
         chips.push_back(
-            {true, MotrixIcon::ArrowUp, motrix::domain::FormatSpeed(task.uploadSpeed), false});
+            MakeMetaChip(true, MotrixIcon::ArrowUp, motrix::domain::FormatSpeed(task.uploadSpeed), false));
     }
     if (!task.isSeeding || task.downloadSpeed > 0) {
-        chips.push_back(
-            {true, MotrixIcon::ArrowDown, motrix::domain::FormatSpeed(task.downloadSpeed), false});
+        chips.push_back(MakeMetaChip(
+            true, MotrixIcon::ArrowDown, motrix::domain::FormatSpeed(task.downloadSpeed), false));
     }
     if (wide) {
-        const std::string eta = motrix::domain::FormatRemainingEta(
+        std::string eta = motrix::domain::FormatRemainingEta(
             motrix::domain::RemainingBytesOf(task), task.downloadSpeed, ctx.tr.Tr("task.remaining"));
         if (!eta.empty()) {
-            chips.push_back({false, MotrixIcon::Node, eta, true});
+            chips.push_back(MakeMetaChip(false, MotrixIcon::Node, std::move(eta), true));
         }
         if (isBt) {
-            chips.push_back({true,
-                             MotrixIcon::Magnet,
-                             std::format("{} {}", task.numSeeders, ctx.tr.Tr("task.seeders")),
-                             true});
+            chips.push_back(MakeMetaChip(
+                true, MotrixIcon::Magnet, std::format("{} {}", task.numSeeders, ctx.tr.Tr("task.seeders")), true));
         }
     }
-    const std::string connLabel =
-        wide ? std::format("{} {}", task.connections, ctx.tr.Tr("task.connections"))
-             : std::to_string(task.connections);
-    chips.push_back({true, MotrixIcon::Node, connLabel, false});
+    std::string connLabel = wide ? std::format("{} {}", task.connections, ctx.tr.Tr("task.connections"))
+                                 : std::to_string(task.connections);
+    chips.push_back(MakeMetaChip(true, MotrixIcon::Node, std::move(connLabel), false));
 
-    while (g.cardMax.x - g.padX - MeasureChipsWidth(chips, s) < minRightX) {
+    float totalW = MeasureChipsWidth(chips, s);
+    while (g.cardMax.x - g.padX - totalW < minRightX) {
         auto optIt =
             std::find_if(chips.begin(), chips.end(), [](const TaskMetaChip& c) { return c.optional; });
         if (optIt == chips.end()) {
             break;
         }
         chips.erase(optIt);
+        totalW = MeasureChipsWidth(chips, s);
     }
-    if (g.cardMax.x - g.padX - MeasureChipsWidth(chips, s) < minRightX && chips.size() > 1) {
-        chips.back().text = std::to_string(task.connections);
+    if (g.cardMax.x - g.padX - totalW < minRightX && chips.size() > 1) {
+        chips.back() = MakeMetaChip(true, MotrixIcon::Node, std::to_string(task.connections), false);
+        totalW = MeasureChipsWidth(chips, s);
     }
-    DrawActiveMetaChips(ctx, g, chips, minRightX);
+    DrawActiveMetaChips(ctx, g, chips, totalW, minRightX);
 }
 
 void RenderTaskCardMeta(UiFrameContext& ctx,

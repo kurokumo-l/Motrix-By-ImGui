@@ -7,88 +7,17 @@ module motrix.engine;
 import std;
 import motrix.core;
 import motrix.domain;
+import :json_util;
 
 namespace motrix::engine {
 namespace {
 
+using detail::ParseIntField;
+using detail::ParseUInt64Field;
+using detail::ReadBoolStrOrBool;
+using detail::ReadStr;
+
 constexpr std::size_t kMaxTaskFilesInSnapshot = 64;
-
-[[nodiscard]] std::uint64_t
-ParseUInt64Field(const nlohmann::json& obj, const char* key, std::uint64_t fallback = 0) noexcept {
-    const auto it = obj.find(key);
-    if (it == obj.end()) {
-        return fallback;
-    }
-    if (it->is_number_unsigned()) {
-        return it->get_ref<const std::uint64_t&>();
-    }
-    if (it->is_number_integer()) {
-        const auto v = it->get_ref<const std::int64_t&>();
-        return v > 0 ? static_cast<std::uint64_t>(v) : 0;
-    }
-    if (it->is_string()) {
-        const auto& s = it->get_ref<const std::string&>();
-        std::uint64_t val = fallback;
-        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
-        if (ec == std::errc{} && ptr == s.data() + s.size()) {
-            return val;
-        }
-    }
-    return fallback;
-}
-
-[[nodiscard]] int ParseIntField(const nlohmann::json& obj, const char* key, int fallback = 0) noexcept {
-    const auto it = obj.find(key);
-    if (it == obj.end()) {
-        return fallback;
-    }
-    if (it->is_number_unsigned()) {
-        const auto v = it->get_ref<const std::uint64_t&>();
-        if (v <= static_cast<std::uint64_t>((std::numeric_limits<int>::max)())) {
-            return static_cast<int>(v);
-        }
-        return fallback;
-    }
-    if (it->is_number_integer()) {
-        const auto v = it->get_ref<const std::int64_t&>();
-        if (v >= (std::numeric_limits<int>::min)() && v <= (std::numeric_limits<int>::max)()) {
-            return static_cast<int>(v);
-        }
-        return fallback;
-    }
-    if (it->is_string()) {
-        const auto& s = it->get_ref<const std::string&>();
-        int val = fallback;
-        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
-        if (ec == std::errc{} && ptr == s.data() + s.size()) {
-            return val;
-        }
-    }
-    return fallback;
-}
-
-[[nodiscard]] std::string ReadStr(const nlohmann::json& obj, const char* key) {
-    const auto it = obj.find(key);
-    if (it != obj.end() && it->is_string()) {
-        return it->get_ref<const std::string&>();
-    }
-    return {};
-}
-
-[[nodiscard]] bool ReadBoolStrOrBool(const nlohmann::json& obj, const char* key, bool fallback = false) {
-    const auto it = obj.find(key);
-    if (it == obj.end()) {
-        return fallback;
-    }
-    if (it->is_boolean()) {
-        return it->get_ref<const bool&>();
-    }
-    if (it->is_string()) {
-        const auto& s = it->get_ref<const std::string&>();
-        return s == "true" || s == "1";
-    }
-    return fallback;
-}
 
 [[nodiscard]] motrix::domain::TaskStatus ParseTaskStatus(std::string_view s) noexcept {
     using motrix::domain::TaskStatus;
@@ -167,12 +96,14 @@ ParseUInt64Field(const nlohmann::json& obj, const char* key, std::uint64_t fallb
     return fv;
 }
 
-void AppendUniqueTracker(std::vector<std::string>& trackers, const nlohmann::json& urlVal) {
+void AppendUniqueTracker(std::vector<std::string>& trackers,
+                         std::unordered_set<std::string_view>& seen,
+                         const nlohmann::json& urlVal) {
     if (!urlVal.is_string()) {
         return;
     }
     const auto& u = urlVal.get_ref<const std::string&>();
-    if (!u.empty() && std::ranges::find(trackers, u) == trackers.end()) {
+    if (!u.empty() && seen.insert(u).second) {
         trackers.push_back(u);
     }
 }
@@ -183,13 +114,15 @@ void AppendUniqueTracker(std::vector<std::string>& trackers, const nlohmann::jso
     if (annIt == btObj.end() || !annIt->is_array()) {
         return trackers;
     }
+    std::unordered_set<std::string_view> seen;
+    seen.reserve(annIt->size());
     for (const auto& tier : *annIt) {
         if (!tier.is_array()) {
-            AppendUniqueTracker(trackers, tier);
+            AppendUniqueTracker(trackers, seen, tier);
             continue;
         }
         for (const auto& url : tier) {
-            AppendUniqueTracker(trackers, url);
+            AppendUniqueTracker(trackers, seen, url);
         }
     }
     return trackers;
