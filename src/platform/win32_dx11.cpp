@@ -133,6 +133,9 @@ motrix::core::Result<void> Dx11Context::Initialize(void* hwndPtr) {
 
 void Dx11Context::Shutdown() {
     impl_->userTextures.clear();
+    if (impl_->context) {
+        impl_->context->OMSetRenderTargets(0, nullptr, nullptr);
+    }
     impl_->rtv.Reset();
     impl_->swapChain.Reset();
     impl_->context.Reset();
@@ -167,6 +170,9 @@ bool Dx11Context::IsDeviceLost() const noexcept {
 bool Dx11Context::Resize(std::uint32_t width, std::uint32_t height) {
     if (!impl_ || !impl_->swapChain || width == 0 || height == 0) {
         return true;
+    }
+    if (impl_->context) {
+        impl_->context->OMSetRenderTargets(0, nullptr, nullptr);
     }
     impl_->rtv.Reset();
     const HRESULT hr = impl_->swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);

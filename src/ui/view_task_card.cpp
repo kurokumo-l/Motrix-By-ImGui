@@ -364,13 +364,20 @@ void RenderTaskCardMeta(UiFrameContext& ctx,
 
 }  // namespace
 
+float TaskCardHeight(float dpiScale) noexcept {
+    const float padY = LayoutMetrics::kTaskCardPadY * dpiScale;
+    const float progH = LayoutMetrics::kProgressHeight * dpiScale;
+    const float nameLineH = 26.0f * dpiScale;
+    return padY * 2.0f + nameLineH + 24.0f * dpiScale + progH + 8.0f * dpiScale + 16.0f * dpiScale;
+}
+
 void RenderTaskCard(UiFrameContext& ctx, const motrix::domain::DownloadTaskView& task, float width) {
     const float s = ctx.dpiScale;
     const float padX = LayoutMetrics::kTaskCardPadX * s;
     const float padY = LayoutMetrics::kTaskCardPadY * s;
     const float progH = LayoutMetrics::kProgressHeight * s;
     const float nameLineH = 26.0f * s;
-    const float cardH = padY * 2.0f + nameLineH + 24.0f * s + progH + 8.0f * s + 16.0f * s;
+    const float cardH = TaskCardHeight(s);
 
     const ImVec2 cardPos = ImGui::GetCursorScreenPos();
     const ImVec2 cardMax(cardPos.x + width, cardPos.y + cardH);

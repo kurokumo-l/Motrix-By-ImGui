@@ -10,7 +10,7 @@ elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3.0")
     set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
 endif()
 
-project(motrix_native VERSION 0.1.7 LANGUAGES C CXX)
+project(motrix_native VERSION 0.1.8 LANGUAGES C CXX)
 
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
     message(FATAL_ERROR "Motrix Native requires the Ninja generator for C++23 import std; support.")
@@ -190,6 +190,7 @@ add_library(motrix_core STATIC
     src/core/logger.cpp
     src/core/atomic_fs.cpp
     src/core/i18n.cpp
+    src/core/version.cpp
 )
 target_sources(motrix_core PUBLIC
     FILE_SET CXX_MODULES
@@ -201,6 +202,10 @@ target_sources(motrix_core PUBLIC
         src/core/logger.ixx
         src/core/atomic_fs.ixx
         src/core/i18n.ixx
+        src/core/version.ixx
+)
+target_compile_definitions(motrix_core PRIVATE
+    MOTRIX_VERSION_STRING="${PROJECT_VERSION}"
 )
 target_link_libraries(motrix_core PUBLIC kernel32)
 motrix_configure_target(motrix_core)
@@ -462,6 +467,13 @@ motrix_configure_target(motrix_ui)
 # ---------------------------------------------------------------------------
 # Executable & Tests
 # ---------------------------------------------------------------------------
+set(MOTRIX_GENERATED_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/generated/app.manifest")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/app.manifest.in"
+    "${MOTRIX_GENERATED_MANIFEST}"
+    @ONLY
+)
+
 set_source_files_properties(src/platform/app.rc PROPERTIES
     OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/app.ico;${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tray-normal.ico;${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tray-active.ico"
@@ -470,7 +482,13 @@ set_source_files_properties(src/platform/app.rc PROPERTIES
 add_executable(motrix_native WIN32
     src/main.cpp
     src/platform/app.rc
-    src/platform/app.manifest
+    "${MOTRIX_GENERATED_MANIFEST}"
+)
+target_compile_definitions(motrix_native PRIVATE
+    MOTRIX_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    MOTRIX_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    MOTRIX_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    MOTRIX_VERSION_STR="${PROJECT_VERSION}.0"
 )
 target_link_libraries(motrix_native PRIVATE
     motrix_ui
@@ -536,4 +554,7 @@ target_link_libraries(motrix_tests PRIVATE
     advapi32
 )
 motrix_configure_target(motrix_tests)
+target_compile_definitions(motrix_tests PRIVATE
+    MOTRIX_EXPECTED_VERSION="${PROJECT_VERSION}"
+)
 catch_discover_tests(motrix_tests PROPERTIES SKIP_RETURN_CODE 4)

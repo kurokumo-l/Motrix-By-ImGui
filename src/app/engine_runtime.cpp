@@ -28,10 +28,13 @@ EngineRuntime::EngineRuntime(motrix::core::Logger& logger, EngineRuntimeConfig c
     rpc_ = motrix::engine::CreateWsRpcClient(logger_);
     upnp_ = motrix::engine::CreateUpnpPortMapper(logger_);
     rpc_->SetNotificationCallback([this](const motrix::engine::EngineNotification& ev) {
-        if (ev.kind == motrix::engine::EngineEventKind::Disconnected) {
-            disconnectedFlag_.store(true, std::memory_order_release);
-        } else {
-            wakeSync_.store(true, std::memory_order_release);
+        {
+            std::scoped_lock lock(queueMutex_);
+            if (ev.kind == motrix::engine::EngineEventKind::Disconnected) {
+                disconnectedFlag_.store(true, std::memory_order_release);
+            } else {
+                wakeSync_.store(true, std::memory_order_release);
+            }
         }
         queueCv_.notify_all();
     });
@@ -89,14 +92,20 @@ void EngineRuntime::Reconfigure(EngineRuntimeConfig cfg, bool restartEngine) {
     queueCv_.notify_all();
 }
 
-void EngineRuntime::SetShutdownSuspended(bool suspended) noexcept {
-    shutdownSuspended_.store(suspended, std::memory_order_release);
+void EngineRuntime::SetShutdownSuspended(bool suspended) {
+    {
+        std::scoped_lock lock(queueMutex_);
+        shutdownSuspended_.store(suspended, std::memory_order_release);
+    }
     queueCv_.notify_all();
 }
 
-void EngineRuntime::RequestFastShutdown() noexcept {
-    fastShutdown_.store(true, std::memory_order_release);
-    shutdownSuspended_.store(true, std::memory_order_release);
+void EngineRuntime::RequestFastShutdown() {
+    {
+        std::scoped_lock lock(queueMutex_);
+        fastShutdown_.store(true, std::memory_order_release);
+        shutdownSuspended_.store(true, std::memory_order_release);
+    }
     queueCv_.notify_all();
 }
 
@@ -208,8 +217,8 @@ void EngineRuntime::RunConnectedSession(std::stop_token st) {
                 };
                 if (hasActiveTasks_) {
                     queueCv_.wait_for(lock, st, std::chrono::milliseconds(500), wakePred);
-                } else {
-                    queueCv_.wait(lock, st, wakePred);
+                } else if (!queueCv_.wait_for(lock, st, std::chrono::seconds(30), wakePred)) {
+                    wakeSync_.store(true, std::memory_order_release);
                 }
             }
             if (st.stop_requested() || IsShutdownBlocked()

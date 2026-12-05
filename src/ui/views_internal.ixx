@@ -95,6 +95,7 @@ export void RenderSubnav(UiFrameContext& ctx, const PanelRect& rect, int& prefTa
 export void RenderTaskPanel(UiFrameContext& ctx, const PanelRect& rect);
 export [[nodiscard]] RgbaColor ProgressColorFor(const MotrixPalette& p,
                                                 const motrix::domain::DownloadTaskView& task) noexcept;
+export [[nodiscard]] float TaskCardHeight(float dpiScale) noexcept;
 export void RenderTaskCard(UiFrameContext& ctx, const motrix::domain::DownloadTaskView& t, float w);
 export void RenderSpeedometer(UiFrameContext& ctx, float rightEdgeX, float bottomEdgeY);
 export void RenderGeneralTab(UiFrameContext& ctx, const motrix::domain::DownloadTaskView& task);

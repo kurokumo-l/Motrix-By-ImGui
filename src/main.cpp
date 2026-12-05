@@ -504,7 +504,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         .logFilePath = appDataLogs / "motrix_native.log",
         .minLevel = motrix::core::LogLevel::Info,
     });
-    logger.Info("main", "Starting Motrix Native v0.1.7");
+    logger.Info("main", "Starting Motrix Native v{}", motrix::core::AppVersion());
     for (const auto& warning : cli.parseWarnings) {
         logger.Warn("cli", "{}", warning);
     }

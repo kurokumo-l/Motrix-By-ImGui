@@ -62,14 +62,14 @@ void RenderAboutTopSection(UiFrameContext& ctx, const AboutCardMetrics& m, float
 
     const RgbaColor verCol = ctx.palette.isDark ? HexColor(0xA2A3A4) : HexColor(0x606266);
     {
-        constexpr std::string_view kVersionLabel = "By ImGui  v0.1.7";
+        const std::string versionLabel = std::format("By ImGui  v{}", motrix::core::AppVersion());
         FontGuard verF(ctx.fonts, FontRole::Regular, 18.0f);
         const ImVec2 vsz =
-            ImGui::CalcTextSize(kVersionLabel.data(), kVersionLabel.data() + kVersionLabel.size());
+            ImGui::CalcTextSize(versionLabel.data(), versionLabel.data() + versionLabel.size());
         dl->AddText(ImVec2(m.x0 + logoW + 20.0f * m.s, curY + logoH - vsz.y + 2.0f * m.s),
                     ToAbgrU32(verCol),
-                    kVersionLabel.data(),
-                    kVersionLabel.data() + kVersionLabel.size());
+                    versionLabel.data(),
+                    versionLabel.data() + versionLabel.size());
     }
     curY += logoH + 50.0f * m.s;
 }

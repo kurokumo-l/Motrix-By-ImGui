@@ -268,3 +268,9 @@ TEST_CASE("motrix.core logger multi-backup rotation and locked rotation backoff"
     REQUIRE(afterLocked.has_value());
     CHECK(afterLocked->find("post-backoff-continued-line") != std::string::npos);
 }
+
+TEST_CASE("motrix.core AppVersion matches CMake injected project version", "[core][version]") {
+    const std::string_view ver = motrix::core::AppVersion();
+    REQUIRE_FALSE(ver.empty());
+    CHECK(ver == MOTRIX_EXPECTED_VERSION);
+}

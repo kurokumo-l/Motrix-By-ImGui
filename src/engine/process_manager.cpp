@@ -177,6 +177,9 @@ private:
             const DWORD wr = ::WaitForSingleObject(procHandle_.Get(), waitMs);
             if (wr == WAIT_TIMEOUT) {
                 logger_.Warn("engine", "Graceful stop timed out; terminating engine child");
+                if (jobHandle_.IsValid()) {
+                    ::TerminateJobObject(jobHandle_.Get(), 1);
+                }
                 ::TerminateProcess(procHandle_.Get(), 1);
                 if (::WaitForSingleObject(procHandle_.Get(), 5000) != WAIT_OBJECT_0) {
                     logger_.Warn("engine", "Engine child did not exit within 5000ms after termination");
@@ -187,13 +190,14 @@ private:
         if (watchThread_.joinable()) {
             watchThread_.join();
         }
+        jobHandle_.Reset();
         if (logThread_.joinable()) {
+            ::CancelSynchronousIo(static_cast<HANDLE>(logThread_.native_handle()));
             logThread_.join();
         }
 
         watchStopEvent_.Reset();
         procHandle_.Reset();
-        jobHandle_.Reset();
         pid_.store(0, std::memory_order_release);
         activeKind_.store(EngineKind::Unknown, std::memory_order_release);
         state_.store(EngineProcessState::Stopped, std::memory_order_release);

@@ -153,6 +153,8 @@ private:
             data_ = std::make_shared<std::vector<T>>();
         } else if (data_.use_count() > 1) {
             data_ = std::make_shared<std::vector<T>>(*data_);
+        } else {
+            std::atomic_thread_fence(std::memory_order_acquire);
         }
     }
 

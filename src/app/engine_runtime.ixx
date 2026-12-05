@@ -79,8 +79,8 @@ public:
     void SetDetailGid(std::string gid);
     void UpdateUpnpPreference(bool enabled, int btPort, int dhtPort);
     void Reconfigure(EngineRuntimeConfig cfg, bool restartEngine);
-    void SetShutdownSuspended(bool suspended) noexcept;
-    void RequestFastShutdown() noexcept;
+    void SetShutdownSuspended(bool suspended);
+    void RequestFastShutdown();
 
 private:
     struct PreparedLaunch {
