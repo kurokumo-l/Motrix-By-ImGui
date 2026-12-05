@@ -92,9 +92,10 @@ public:
 
         ScopedWinHandle watchStopEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (!watchStopEvent.IsValid()) {
-            return std::unexpected(motrix::core::MakeError(motrix::core::ErrorDomain::Engine,
-                                                           motrix::core::ErrorCode::IoFailure,
-                                                           "Failed to create engine watcher stop event"));
+            return std::unexpected(
+                motrix::core::MakeError(motrix::core::ErrorDomain::Engine,
+                                        motrix::core::ErrorCode::IoFailure,
+                                        "Failed to create engine watcher stop event"));
         }
 
         const EngineKind kind =

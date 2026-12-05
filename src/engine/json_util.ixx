@@ -87,9 +87,8 @@ ReadBoolStrOrBool(const nlohmann::json& obj, const char* key, bool fallback = fa
     return fallback;
 }
 
-export inline void ReadStringArray(const nlohmann::json& obj,
-                                   const char* key,
-                                   std::vector<std::string>& dest) {
+export inline void
+ReadStringArray(const nlohmann::json& obj, const char* key, std::vector<std::string>& dest) {
     const auto it = obj.find(key);
     if (it == obj.end() || !it->is_array()) {
         return;

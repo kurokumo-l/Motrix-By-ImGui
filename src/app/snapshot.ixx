@@ -33,8 +33,7 @@ export struct EngineSyncUpdate {
     std::string_view errorMsg;
 };
 
-export template <typename T>
-class CowVector {
+export template <typename T> class CowVector {
 public:
     using value_type = T;
     using size_type = std::size_t;

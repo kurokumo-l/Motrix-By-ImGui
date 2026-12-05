@@ -44,7 +44,8 @@ ActionsForTask(const motrix::domain::DownloadTaskView& task) noexcept {
                     ? PillActionSpec{PillActionSpec::Kind::StopSeeding,
                                      MotrixIcon::TaskStopLine,
                                      "task.stop_seeding"}
-                    : PillActionSpec{PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"};
+                    : PillActionSpec{
+                          PillActionSpec::Kind::Pause, MotrixIcon::TaskPauseLine, "task.pause"};
         second = {PillActionSpec::Kind::Delete, MotrixIcon::Delete, "task.delete"};
     } else if (task.status == TaskStatus::Waiting || task.status == TaskStatus::Paused) {
         first = {PillActionSpec::Kind::Resume, MotrixIcon::TaskStartLine, "task.resume"};
@@ -290,8 +291,8 @@ void RenderActiveTaskMeta(UiFrameContext& ctx,
     std::vector<TaskMetaChip> chips;
     chips.reserve(5);
     if (isBt && (task.uploadSpeed > 0 || task.isSeeding)) {
-        chips.push_back(
-            MakeMetaChip(true, MotrixIcon::ArrowUp, motrix::domain::FormatSpeed(task.uploadSpeed), false));
+        chips.push_back(MakeMetaChip(
+            true, MotrixIcon::ArrowUp, motrix::domain::FormatSpeed(task.uploadSpeed), false));
     }
     if (!task.isSeeding || task.downloadSpeed > 0) {
         chips.push_back(MakeMetaChip(
@@ -304,8 +305,11 @@ void RenderActiveTaskMeta(UiFrameContext& ctx,
             chips.push_back(MakeMetaChip(false, MotrixIcon::Node, std::move(eta), true));
         }
         if (isBt) {
-            chips.push_back(MakeMetaChip(
-                true, MotrixIcon::Magnet, std::format("{} {}", task.numSeeders, ctx.tr.Tr("task.seeders")), true));
+            chips.push_back(
+                MakeMetaChip(true,
+                             MotrixIcon::Magnet,
+                             std::format("{} {}", task.numSeeders, ctx.tr.Tr("task.seeders")),
+                             true));
         }
     }
     std::string connLabel = wide ? std::format("{} {}", task.connections, ctx.tr.Tr("task.connections"))
