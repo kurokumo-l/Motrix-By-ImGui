@@ -336,13 +336,35 @@ constexpr TranslationEntry kEntries[] = {
     {"prefs.feedback_factory_reset", "Factory defaults restored", "已恢复初始默认设置"},
 };
 
+consteval auto BuildSortedEntries() {
+    std::array<TranslationEntry, std::size(kEntries)> sorted{};
+    for (std::size_t i = 0; i < sorted.size(); ++i) {
+        sorted[i] = kEntries[i];
+    }
+    for (std::size_t i = 1; i < sorted.size(); ++i) {
+        const TranslationEntry cur = sorted[i];
+        std::size_t j = i;
+        while (j > 0 && cur.key < sorted[j - 1].key) {
+            sorted[j] = sorted[j - 1];
+            --j;
+        }
+        sorted[j] = cur;
+    }
+    return sorted;
+}
+
+constexpr auto kSortedEntries = BuildSortedEntries();
+
 }  // namespace
 
 std::string_view Translator::Tr(std::string_view key) const noexcept {
-    for (const auto& entry : kEntries) {
-        if (entry.key == key) {
-            return locale_ == Locale::ZhCN ? entry.zhCn : entry.enUs;
-        }
+    const auto it = std::lower_bound(
+        kSortedEntries.begin(),
+        kSortedEntries.end(),
+        key,
+        [](const TranslationEntry& entry, std::string_view k) noexcept { return entry.key < k; });
+    if (it != kSortedEntries.end() && it->key == key) {
+        return locale_ == Locale::ZhCN ? it->zhCn : it->enUs;
     }
     return key;
 }

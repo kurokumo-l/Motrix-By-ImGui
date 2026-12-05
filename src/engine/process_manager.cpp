@@ -90,6 +90,14 @@ public:
         }
         auto& [pipeRead, pipeWrite] = *pipes;
 
+        ScopedWinHandle watchStopEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!watchStopEvent.IsValid()) {
+            return std::unexpected(
+                motrix::core::MakeError(motrix::core::ErrorDomain::Engine,
+                                        motrix::core::ErrorCode::IoFailure,
+                                        "Failed to create engine watcher stop event"));
+        }
+
         const EngineKind kind =
             (spec.hintKind == EngineKind::Unknown) ? EngineKind::ClassicAria2 : spec.hintKind;
         auto dialect = CreateDialect(kind);
@@ -115,6 +123,7 @@ public:
 
         jobHandle_ = std::move(*job);
         procHandle_ = std::move(childProc);
+        watchStopEvent_ = std::move(watchStopEvent);
         pid_.store(piRes->processId, std::memory_order_release);
         activeKind_.store(kind, std::memory_order_release);
         state_.store(EngineProcessState::Running, std::memory_order_release);
@@ -153,6 +162,9 @@ private:
         }
 
         state_.store(EngineProcessState::Stopping, std::memory_order_release);
+        if (watchStopEvent_.IsValid()) {
+            ::SetEvent(watchStopEvent_.Get());
+        }
         if (watchThread_.joinable()) {
             watchThread_.request_stop();
         }
@@ -179,6 +191,7 @@ private:
             logThread_.join();
         }
 
+        watchStopEvent_.Reset();
         procHandle_.Reset();
         jobHandle_.Reset();
         pid_.store(0, std::memory_order_release);
@@ -212,20 +225,13 @@ private:
     }
 
     void DrainPipeLoop(ScopedWinHandle pipe, std::stop_token st) {
+        constexpr std::size_t kMaxLineBufBytes = 65536u;
         std::string lineBuf;
         std::array<char, 1024> chunk{};
         while (!st.stop_requested() && pipe.IsValid()) {
-            DWORD avail = 0;
-            if (!::PeekNamedPipe(pipe.Get(), nullptr, 0, nullptr, &avail, nullptr)) {
-                break;
-            }
-            if (avail == 0) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(25));
-                continue;
-            }
             DWORD bytesRead = 0;
-            const DWORD toRead = std::min<DWORD>(avail, static_cast<DWORD>(chunk.size()));
-            const BOOL ok = ::ReadFile(pipe.Get(), chunk.data(), toRead, &bytesRead, nullptr);
+            const BOOL ok = ::ReadFile(
+                pipe.Get(), chunk.data(), static_cast<DWORD>(chunk.size()), &bytesRead, nullptr);
             if (!ok || bytesRead == 0) {
                 break;
             }
@@ -238,6 +244,13 @@ private:
                     logger_.Debug("aria2", "{}", line);
                 }
                 lineBuf.erase(0, nl + 1);
+            }
+            if (lineBuf.size() > kMaxLineBufBytes) {
+                const std::string_view overflow = motrix::core::TrimAscii(lineBuf);
+                if (!overflow.empty()) {
+                    logger_.Debug("aria2", "{}", overflow);
+                }
+                lineBuf.clear();
             }
         }
         const std::string_view tail = motrix::core::TrimAscii(lineBuf);
@@ -271,12 +284,13 @@ private:
     }
 
     void WatchProcessExit(std::stop_token st) {
-        while (!st.stop_requested() && procHandle_.IsValid()) {
-            const DWORD wr = ::WaitForSingleObject(procHandle_.Get(), 200);
-            if (wr == WAIT_OBJECT_0) {
-                HandleWatchedProcessExit(st);
-                break;
-            }
+        if (st.stop_requested() || !procHandle_.IsValid() || !watchStopEvent_.IsValid()) {
+            return;
+        }
+        HANDLE waits[2] = {watchStopEvent_.Get(), procHandle_.Get()};
+        const DWORD wr = ::WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+        if (wr == WAIT_OBJECT_0 + 1 && !st.stop_requested()) {
+            HandleWatchedProcessExit(st);
         }
     }
 
@@ -284,6 +298,7 @@ private:
     std::mutex lifecycleMutex_;
     ScopedWinHandle jobHandle_;
     ScopedWinHandle procHandle_;
+    ScopedWinHandle watchStopEvent_;
     std::atomic<std::uint32_t> pid_{0};
     std::atomic<EngineKind> activeKind_{EngineKind::Unknown};
     std::atomic<EngineProcessState> state_{EngineProcessState::Stopped};

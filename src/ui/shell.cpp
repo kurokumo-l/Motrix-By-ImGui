@@ -29,6 +29,7 @@ struct MotrixUiShell::Impl {
     std::string fontFamily = "Microsoft YaHei UI";
     std::string monoFontFamily;
     bool fontReloadPending = false;
+    bool wasThemeMoving = false;
 };
 
 MotrixUiShell::MotrixUiShell(bool initialDark) : impl_(std::make_unique<Impl>(initialDark)) {
@@ -158,21 +159,25 @@ void MotrixUiShell::RenderFrame(const motrix::app::AppStateSnapshot& state,
                                 motrix::app::ICommandSink& sink,
                                 motrix::platform::IWindowHost& host) {
     const float dpi = host.DpiScale();
+    bool styleColorsDirty = false;
     if (std::fabs(dpi - impl_->lastDpiScale) > 0.01f) {
         impl_->lastDpiScale = dpi;
         impl_->theme.ApplyImGuiStyleGeometry(dpi);
+        styleColorsDirty = true;
     }
 
     const bool targetDark = ResolveThemeIsDark(state.prefs.theme, host.IsSystemDarkMode());
     if (targetDark != impl_->theme.IsDark()) {
         impl_->theme.SetDark(targetDark, false);
         host.SetDarkFrame(targetDark);
+        styleColorsDirty = true;
     }
 
-    const std::string targetFont =
-        state.prefs.fontFamily.empty() ? std::string("Microsoft YaHei UI") : state.prefs.fontFamily;
+    const std::string_view targetFont = state.prefs.fontFamily.empty()
+                                            ? std::string_view("Microsoft YaHei UI")
+                                            : std::string_view(state.prefs.fontFamily);
     if (targetFont != impl_->fontFamily || state.prefs.monoFontFamily != impl_->monoFontFamily) {
-        impl_->fontFamily = targetFont;
+        impl_->fontFamily = std::string(targetFont);
         impl_->monoFontFamily = state.prefs.monoFontFamily;
         impl_->fontReloadPending = true;
         host.NotifyAnimationActive();
@@ -180,7 +185,10 @@ void MotrixUiShell::RenderFrame(const motrix::app::AppStateSnapshot& state,
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool themeMoving = impl_->theme.Update(io.DeltaTime);
-    impl_->theme.ApplyImGuiStyleColors();
+    if (styleColorsDirty || themeMoving || impl_->wasThemeMoving) {
+        impl_->theme.ApplyImGuiStyleColors();
+    }
+    impl_->wasThemeMoving = themeMoving;
     impl_->anim.BeginFrame(io.DeltaTime);
     impl_->anim.SetTooltipsEnabled(state.prefs.showTooltips);
     impl_->translator.SetLocale(state.prefs.locale);

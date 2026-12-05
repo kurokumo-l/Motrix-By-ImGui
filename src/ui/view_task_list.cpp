@@ -197,8 +197,12 @@ void RenderTaskPanel(UiFrameContext& ctx, const PanelRect& rect) {
             rect.w, contentH, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_None});
     if (scrollChild.IsVisible()) {
         const float cardW = std::max(120.0f * s, ImGui::GetContentRegionAvail().x);
-        for (const auto& task : tasks) {
-            RenderTaskCard(ctx, task, cardW);
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(tasks.size()));
+        while (clipper.Step()) {
+            for (int idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx) {
+                RenderTaskCard(ctx, tasks[static_cast<std::size_t>(idx)], cardW);
+            }
         }
         ImGui::Dummy(ImVec2(0.0f, 56.0f * s));
     }

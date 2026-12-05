@@ -77,6 +77,7 @@ private:
     bool flushRequested_ = false;
     std::ofstream stream_;
     std::size_t currentBytes_ = 0;
+    std::size_t nextRotateThreshold_ = 0;
     std::jthread worker_;
 };
 

@@ -591,38 +591,68 @@ motrix::core::Result<std::size_t> HttpDownloadToFile(const HttpRequestSpec& spec
 }
 
 motrix::core::Result<std::vector<HttpBatchItem>> HttpGetBatchUtf8(const HttpBatchRequestSpec& spec) {
+    if (spec.urls.empty()) {
+        return std::vector<HttpBatchItem>{};
+    }
     auto session = CreateConfiguredSession(spec.proxyUrl, spec.timeout);
     if (!session) {
         return MakeEngineError(
             ErrorCode::IoFailure, "Failed to initialize WinHTTP session", session.error());
     }
-    std::vector<HttpBatchItem> items;
-    items.reserve(spec.urls.size());
-    for (const auto& url : spec.urls) {
-        if (spec.stopToken.stop_requested()) {
-            return MakeEngineError(ErrorCode::Cancelled, "HTTP batch request cancelled");
-        }
-        auto opened = OpenAndSendHttpGet(session->Get(), url, {}, spec.stopToken);
-        if (!opened) {
+
+    std::vector<HttpBatchItem> items(spec.urls.size());
+    std::atomic<std::size_t> nextIdx{0};
+    std::atomic<bool> cancelled{false};
+
+    auto runWorker = [&]() {
+        for (;;) {
             if (spec.stopToken.stop_requested()) {
-                return MakeEngineError(ErrorCode::Cancelled, "HTTP batch request cancelled");
+                cancelled.store(true, std::memory_order_release);
+                return;
             }
-            items.push_back(HttpBatchItem{.error = opened.error()});
-            continue;
-        }
-        std::stop_callback onStop(spec.stopToken, [&] { opened->request->Cancel(); });
-        auto body = ReadWinHttpResponseBody(
-            *opened->request,
-            ReadBodyOptions{
-                motrix::core::TrimAscii(url), spec.maxBytes, spec.failOnLimit, spec.stopToken});
-        if (body) {
-            items.push_back(HttpBatchItem{.body = std::move(*body)});
-        } else {
-            if (spec.stopToken.stop_requested()) {
-                return MakeEngineError(ErrorCode::Cancelled, "HTTP batch request cancelled");
+            const std::size_t idx = nextIdx.fetch_add(1u, std::memory_order_relaxed);
+            if (idx >= spec.urls.size()) {
+                return;
             }
-            items.push_back(HttpBatchItem{.error = body.error()});
+            const std::string& url = spec.urls[idx];
+            auto opened = OpenAndSendHttpGet(session->Get(), url, {}, spec.stopToken);
+            if (!opened) {
+                if (spec.stopToken.stop_requested()) {
+                    cancelled.store(true, std::memory_order_release);
+                    return;
+                }
+                items[idx] = HttpBatchItem{.error = std::move(opened.error())};
+                continue;
+            }
+            std::stop_callback onStop(spec.stopToken, [&] { opened->request->Cancel(); });
+            auto body = ReadWinHttpResponseBody(
+                *opened->request,
+                ReadBodyOptions{
+                    motrix::core::TrimAscii(url), spec.maxBytes, spec.failOnLimit, spec.stopToken});
+            if (body) {
+                items[idx] = HttpBatchItem{.body = std::move(*body)};
+            } else if (spec.stopToken.stop_requested()) {
+                cancelled.store(true, std::memory_order_release);
+                return;
+            } else {
+                items[idx] = HttpBatchItem{.error = std::move(body.error())};
+            }
         }
+    };
+
+    const std::size_t workerCount = std::min<std::size_t>(4u, spec.urls.size());
+    if (workerCount == 1u) {
+        runWorker();
+    } else {
+        std::vector<std::jthread> workers;
+        workers.reserve(workerCount);
+        for (std::size_t w = 0; w < workerCount; ++w) {
+            workers.emplace_back(runWorker);
+        }
+    }
+
+    if (cancelled.load(std::memory_order_acquire) || spec.stopToken.stop_requested()) {
+        return MakeEngineError(ErrorCode::Cancelled, "HTTP batch request cancelled");
     }
     return items;
 }

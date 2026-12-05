@@ -30,9 +30,6 @@ EngineRuntime::EngineRuntime(motrix::core::Logger& logger, EngineRuntimeConfig c
     rpc_->SetNotificationCallback([this](const motrix::engine::EngineNotification& ev) {
         if (ev.kind == motrix::engine::EngineEventKind::Disconnected) {
             disconnectedFlag_.store(true, std::memory_order_release);
-        } else if (ev.kind == motrix::engine::EngineEventKind::DownloadComplete
-                   || ev.kind == motrix::engine::EngineEventKind::BtDownloadComplete) {
-            wakeSync_.store(true, std::memory_order_release);
         } else {
             wakeSync_.store(true, std::memory_order_release);
         }
@@ -202,15 +199,18 @@ void EngineRuntime::RunConnectedSession(std::stop_token st) {
                 config_ = std::move(*pendingConfig_);
                 pendingConfig_.reset();
             }
-            const auto waitDur =
-                hasActiveTasks_ ? std::chrono::milliseconds(500) : std::chrono::seconds(5);
             if (queue_.empty() && !wakeSync_.load(std::memory_order_acquire)) {
-                queueCv_.wait_for(lock, st, waitDur, [&] {
+                auto wakePred = [&] {
                     return st.stop_requested() || IsShutdownBlocked() || !queue_.empty()
                            || wakeSync_.load(std::memory_order_acquire)
                            || disconnectedFlag_.load(std::memory_order_acquire)
                            || restartRequested_.load(std::memory_order_acquire);
-                });
+                };
+                if (hasActiveTasks_) {
+                    queueCv_.wait_for(lock, st, std::chrono::milliseconds(500), wakePred);
+                } else {
+                    queueCv_.wait(lock, st, wakePred);
+                }
             }
             if (st.stop_requested() || IsShutdownBlocked()
                 || restartRequested_.load(std::memory_order_acquire)
