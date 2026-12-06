@@ -111,6 +111,7 @@ struct LocalSeeder {
             {"listen-port", std::to_string(btPort)},
             {"dht-listen-port", std::to_string(dhtPort)},
             {"enable-dht", "false"},
+            {"bt-enable-lpd", "true"},
             {"bt-port-mapping", "false"},
             {"bt-seed-unverified", "true"},
             {"seed-time", "60"},
@@ -239,10 +240,26 @@ TEST_CASE("Live offline BitTorrent P2P: multi-file torrent, select-file update, 
         [&] {
             const auto st = coord.Snapshot();
             return st->detailedTask && st->detailedTask->files.size() == 3
-                   && st->detailedTask->files[1].selected
-                   && st->detailedTask->files[1].completedLength == multiFiles[1].data.size();
+                   && st->detailedTask->files[1].selected;
         },
         std::chrono::seconds(8)));
+    auto file1Done = [&] {
+        const auto st = coord.Snapshot();
+        return st->detailedTask && st->detailedTask->files.size() == 3
+               && st->detailedTask->files[1].selected
+               && st->detailedTask->files[1].completedLength == multiFiles[1].data.size();
+    };
+    if (!WaitUntil(file1Done, std::chrono::seconds(8))) {
+        // CI VMs (e.g. Azure) may drop UDP multicast LPD between loopback peers; a pause/resume
+        // forces an immediate HTTP tracker re-announce without waiting for aria2's min interval.
+        coord.Dispatch(PauseTaskCmd{btGid});
+        REQUIRE(WaitUntil([&] {
+            const auto* t = FindBtByName(*coord.Snapshot(), "pack_demo");
+            return t && t->status == TaskStatus::Paused;
+        }));
+        coord.Dispatch(ResumeTaskCmd{btGid});
+        REQUIRE(WaitUntil(file1Done, std::chrono::seconds(20)));
+    }
     CHECK(VerifyFileMatches(td.root / "dl" / "pack_demo" / "nested" / "beta.bin", multiFiles[1].data));
 
     coord.Dispatch(CopyTaskLinkCmd{btGid});

@@ -411,6 +411,8 @@ struct LocalTestServer::Impl {
         AppendBencodeInt(body, others.size());
         AppendBencodeStr(body, "interval");
         AppendBencodeInt(body, 2);
+        AppendBencodeStr(body, "min interval");
+        AppendBencodeInt(body, 1);
         AppendBencodeStr(body, "peers");
         if (compact) {
             std::string blob;
